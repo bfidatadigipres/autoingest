@@ -3,39 +3,61 @@ import plotly.graph_objects as go
 import pandas as pd
 
 
-# Complete / green
+_ERROR_STATUSES = {"Failed assessment", "Failed validation", "validation_failure"}
+
 _COMPLETE_STATUSES = {
     "All stages complete", "complete", "encoding_complete", "verified",
     "metadata_updated",
 }
 
-# Palette of distinct blue shades for processing statuses
-_PROCESSING_BLUES = [
-    "#1f77b4", "#4a90d9", "#6fa8dc", "#2980b9",
-    "#5dade2", "#85c1e9", "#2e86c1", "#3498db",
-    "#5499c7", "#7fb3d8", "#3c8dbc", "#a9cce3",
+_ERROR_REDS = [
+    "#c0392b",  # dark red
+    "#e74c3c",  # mid red
+    "#f1948a",  # light red
+]
+
+_DISTINCT_COLORS = [
+    "#1f77b4",  # blue
+    "#ff7f0e",  # orange
+    "#9467bd",  # purple
+    "#8c564b",  # brown
+    "#e377c2",  # pink
+    "#bcbd22",  # olive
+    "#17becf",  # cyan
+    "#7f7f7f",  # gray
+    "#009688",  # teal
+    "#34495e",  # navy
+    "#ff9896",  # salmon
+    "#c5b0d5",  # plum
+    "#aec7e8",  # sky
+    "#c49c94",  # tan
+    "#f7b6d2",  # rose
+    "#dbdb8d",  # mint
+    "#ff7043",  # coral
 ]
 
 
 def _status_colour_map(df: pd.DataFrame) -> dict:
-    """Return a dict mapping each status string to a hex colour."""
-    processing_statuses = sorted(
-        s for s in df["file_status"].unique()
-        if s not in _COMPLETE_STATUSES
-    )
     mapping = {}
-    for i, s in enumerate(processing_statuses):
-        mapping[s] = _PROCESSING_BLUES[i % len(_PROCESSING_BLUES)]
-    for s in _COMPLETE_STATUSES:
-        if s in df["file_status"].unique():
-            mapping[s] = "#27ae60"   # green
+    error_i = 0
+    other_i = 0
+    for s in sorted(df["file_status"].unique()):
+        if s in _COMPLETE_STATUSES:
+            mapping[s] = "#27ae60"  # green
+        elif s in _ERROR_STATUSES:
+            mapping[s] = _ERROR_REDS[error_i % len(_ERROR_REDS)]
+            error_i += 1
+        else:
+            mapping[s] = _DISTINCT_COLORS[other_i % len(_DISTINCT_COLORS)]
+            other_i += 1
     return mapping
 
 
 def _storage_stacked_bar(storage_data: list[tuple]) -> go.Figure:
     """
     Horizontal stacked bar per storage with per-status breakdown.
-    Green = complete statuses, Blue = processing, Red = rows with errors.
+    Error statuses get distinct red shades; all other statuses use a broad
+    palette for maximum contrast.
     """
     df = pd.DataFrame(storage_data, columns=["storage", "file_status", "count"])
     if df.empty:
@@ -235,4 +257,61 @@ def file_timing_bar(events: list[dict]) -> go.Figure:
     )
     fig.update_layout(showlegend=False, height=max(200, len(df) * 40 + 60))
     fig.update_traces(texttemplate="%{text:.1f}s", textposition="outside")
+    return fig
+
+
+# File-type colour palette — distinct colours per file format
+_FILETYPE_COLOURS = [
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+    "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+    "#009688", "#34495e", "#ff9896", "#c5b0d5", "#aec7e8",
+    "#c49c94", "#f7b6d2", "#dbdb8d", "#ff7043", "#9edae5",
+    "#c7c7c7", "#8c6d31", "#6baed6", "#fd8d3c", "#74c476",
+]
+
+
+def storage_filetype_blocks(filetype_data: list[tuple], storage: str = None) -> go.Figure:
+    """
+    Horizontal stacked bar: one row per storage, segments = file_fmt.
+    Each file type gets a distinct colour.
+    """
+    df = pd.DataFrame(filetype_data, columns=["storage", "file_fmt", "count"])
+    if df.empty:
+        return go.Figure()
+
+    if storage:
+        df = df[df["storage"] == storage]
+        if df.empty:
+            return go.Figure()
+        title = f"File Types — {storage}"
+    else:
+        title = "File Types by Storage"
+
+    pivot = df.pivot_table(
+        index="storage", columns="file_fmt",
+        values="count", aggfunc="sum", fill_value=0,
+    )
+
+    fmts = sorted(pivot.columns)
+    colour_map = {fmt: _FILETYPE_COLOURS[i % len(_FILETYPE_COLOURS)] for i, fmt in enumerate(fmts)}
+
+    fig = go.Figure()
+    for fmt in fmts:
+        fig.add_trace(go.Bar(
+            name=fmt,
+            y=pivot.index,
+            x=pivot[fmt],
+            orientation="h",
+            marker_color=colour_map.get(fmt, "#95a5a6"),
+            hovertemplate=f"<b>{fmt}</b><br>Count: %{{x}}<extra></extra>",
+        ))
+
+    fig.update_layout(
+        barmode="stack",
+        title=title,
+        xaxis_title="Files",
+        yaxis_title="Storage",
+        height=max(250, len(pivot) * 35 + 120),
+        legend=dict(orientation="h", y=1.12, itemsizing="constant"),
+    )
     return fig
