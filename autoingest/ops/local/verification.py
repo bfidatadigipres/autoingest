@@ -30,7 +30,8 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM app.file_catalogue WHERE file_name = %s FOR UPDATE",
+                "SELECT * FROM app.file_catalogue WHERE file_name = %s "
+                "ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
                 (file,),
             )
             file_info = cur.fetchone()
@@ -83,7 +84,7 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
     json_path = retrieve_json_data(bp_job_id.strip())
     if not json_path:
         context.log.warning(f"Unable to locate file in JSON path:\n{json_path}")
-        _set_validation_status(db, file_info[0], "File cleared for ingest", "")
+        _set_validation_status(db, file_info[0], "bp_json_pending", "")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
 
     errors = []
@@ -257,7 +258,7 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
 
     if not utils.cid_check(CID_API):
         context.log.info("CID API is not responsive for media record creation")
-        results["error_message"] = "CID API unreachable — will retry verification"
+        results["error_message"] = "Cannot reach CID database API"
         results["do_ingest"] = False
         results["validated"] = False
         duration_sec = round(time.perf_counter() - tic, 3)
