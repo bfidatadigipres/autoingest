@@ -1,6 +1,5 @@
 from importlib import metadata
 from itertools import islice
-import os
 import time
 import json
 from pathlib import Path
@@ -156,21 +155,7 @@ def update_cid_metadata(context: OpExecutionContext) -> Output:
             "duration_sec": round(time.perf_counter() - tic, 3),
             "preview": f"Not found: {file_name}",
         })
-
-    file_id = row[0]
     file_status = row[2]
-    mime_type = row[3]
-    media_priref = row[4] or ""
-    db_metadata = {
-        "MediaInfo json 0": row[5],
-        "Exiftool text": row[6] or "",
-        "MediaInfo text 0": row[7] or "",
-        "MediaInfo text 0 full": row[8] or "",
-        "MediaInfo xml 0": row[9] or "",
-        "MediaInfo ebucore 0": row[10] or "",
-        "MediaInfo pbcore 0": row[11] or ""
-    }
-
     if file_status == "updating_cid":
         context.log.info(f"File {file_name} is already being updated. Skipping.")
         return Output(None, metadata={
@@ -185,6 +170,19 @@ def update_cid_metadata(context: OpExecutionContext) -> Output:
             "duration_sec": round(time.perf_counter() - tic, 3),
             "preview": f"Skipped: status={file_status}",
         })
+
+    file_id = row[0]
+    mime_type = row[3]
+    media_priref = row[4] or ""
+    db_metadata = {
+        "MediaInfo json 0": row[5],
+        "Exiftool text": row[6] or "",
+        "MediaInfo text 0": row[7] or "",
+        "MediaInfo text 0 full": row[8] or "",
+        "MediaInfo xml 0": row[9] or "",
+        "MediaInfo ebucore 0": row[10] or "",
+        "MediaInfo pbcore 0": row[11] or ""
+    }
 
     if not media_priref:
         context.log.warning(
@@ -201,6 +199,8 @@ def update_cid_metadata(context: OpExecutionContext) -> Output:
             "preview": f"No media priref: {file_name}",
         })
 
+    _set_updating_status(db, file_id)
+
     if not utils.cid_check(CID_API):
         context.log.warning("CID API is not responsive for metadata update")
         _set_error_and_log(
@@ -214,7 +214,30 @@ def update_cid_metadata(context: OpExecutionContext) -> Output:
             "preview": f"CID API down: {file_name}",
         })
 
-    _set_updating_status(db, file_id)
+    if str(db_metadata['MediaInfo json 0']).startswith("{'media': None,"):
+        context.log.warning("This file has no MediaInfo JSON data - will attempt to recreate from text")
+        if file_name in str(db_metadata['MediaInfo text 0 full']):
+            mdata_full_json = json.dumps(utils.mediainfo_text_to_json(db_metadata['MediaInfo text 0 full'], file_name))
+        elif file_name in str(db_metadata['MediaInfo text 0']):
+            mdata_full_json = json.dumps(utils.mediainfo_text_to_json(db_metadata['MediaInfo text 0'], file_name))
+        else:
+            mdata_full_json = None
+
+        if mdata_full_json:
+            context.log.info(f"JSON data recreated: {mdata_full_json}")
+            db_metadata["MediaInfo json 0"] = mdata_full_json
+        else:
+            context.log.error(f"JSON data could not be recreated...")
+            _set_error_and_log(
+                context, db, file_id, file_name, tic,
+                error=f"CID media metadata update failed for file {file_name}",
+                stage="no_json_metadata",
+                extra={"media_priref": media_priref},
+            )
+            return Output(None, metadata={
+                "duration_sec": round(time.perf_counter() - tic, 3),
+                "preview": f"No JSON metadata: {file_name}",
+            })
 
     # Add to header tags
     payload_data = ""
