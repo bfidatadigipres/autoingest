@@ -1,4 +1,5 @@
 import os
+import subprocess
 import time
 from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
@@ -15,6 +16,7 @@ from autoingest.resources.proxy_utils import (
     _retrieve_blackspaces,
     _check_seconds,
     check_mod_time,
+    validate_mp4_moov,
     VIDEO_FILTERS,
 )
 
@@ -126,18 +128,20 @@ class TestCheckSeconds:
 
 
 class TestAdjustSeconds:
-    def test_no_blackspace_returns_half_duration(self):
+    def test_no_blackspace_returns_three_candidates(self):
         result = adjust_seconds(100, "")
-        assert result == 50.0
+        assert result == [25.0, 50.0, 75.0]
 
     def test_avoids_blackspace(self):
         data = "[blackdetect @ 0x1] black_start:20 black_end:30 black_duration:10\n"
         result = adjust_seconds(100, data)
-        assert result == 50.0
+        assert len(result) == 3
+        for val in result:
+            assert val < 20.0 or val > 30.0
 
     def test_short_duration(self):
         result = adjust_seconds(4, "")
-        assert result == 2.0
+        assert result == [1.0, 2.0, 3.0]
 
 
 class TestCheckModTime:
@@ -154,3 +158,32 @@ class TestCheckModTime:
         ts = time.time() - 21600
         os.utime(str(f), (ts, ts))
         assert check_mod_time(str(f)) is False
+
+
+class TestValidateMp4Moov:
+    def test_valid_mp4_returns_true(self):
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = "mov,mp4,m4a,3gp,3g2,mj2\n"
+        with patch("autoingest.resources.proxy_utils.subprocess.run", return_value=mock_result):
+            ok, err = validate_mp4_moov("/tmp/test.mp4")
+        assert ok is True
+        assert err == ""
+
+    def test_missing_moov_returns_false(self):
+        mock_result = MagicMock()
+        mock_result.returncode = 1
+        mock_result.stderr = "[mov,mp4,m4a,3gp,3g2,mj2 @ 0x1] moov atom not found\n/tmp/test.mp4: Invalid data found when processing input"
+        with patch("autoingest.resources.proxy_utils.subprocess.run", return_value=mock_result):
+            ok, err = validate_mp4_moov("/tmp/test.mp4")
+        assert ok is False
+        assert "moov atom not found" in err
+
+    def test_empty_stdout_returns_false(self):
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stdout = ""
+        with patch("autoingest.resources.proxy_utils.subprocess.run", return_value=mock_result):
+            ok, err = validate_mp4_moov("/tmp/test.mp4")
+        assert ok is False
+        assert "MOOV atom not found" in err
