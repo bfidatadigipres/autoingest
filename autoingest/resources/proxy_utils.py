@@ -541,6 +541,7 @@ def call_ffmpeg_command(ffmpeg_cmd: list[str]) -> subprocess.CompletedProcess:
             shell=False,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except Exception as e:
         print(e)
@@ -564,6 +565,7 @@ def validate_mp4_moov(output_path: str) -> tuple[bool, str]:
         ],
         capture_output=True,
         text=True,
+        errors="replace",
     )
     if result.returncode != 0:
         return False, result.stderr.strip() or "ffprobe returned non-zero exit code"
@@ -678,7 +680,7 @@ def get_jpeg(seconds: list[float], fullpath: str, outpath: str) -> bool:
 
         command = " ".join(cmd)
         print(f"Trying JPEG extraction at {candidate}s: {command}")
-        result = subprocess.run(cmd, capture_output=True)
+        result = subprocess.run(cmd, capture_output=True, errors="replace")
         if result.returncode == 0 and os.path.isfile(outpath):
             os.chmod(outpath, 0o777)
             print(f"JPEG extraction succeeded at {candidate}s")
