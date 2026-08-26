@@ -346,7 +346,7 @@ def exif_data(dpath: str) -> Optional[list[str]]:
 
     cmd = ["exiftool", dpath]
     try:
-        data = subprocess.run(cmd, shell=False, capture_output=True, errors="replace")
+        data = subprocess.run(cmd, shell=False, capture_output=True)
         data = data.stdout.decode("latin-1")
         print(data)
     except subprocess.CalledProcessError as err:
@@ -364,7 +364,7 @@ def check_ffprobe_exit(fpath: str) -> Optional[int]:
     """
     cmd = ["ffprobe", "-i", fpath, "-loglevel", "-8"]
     try:
-        code = subprocess.run(cmd, check=True, shell=False, errors="replace")
+        code = subprocess.run(cmd, check=True, shell=False)
         print(f"*ffprobe read file successfully - status {code.returncode}")
         return code.returncode
     except Exception as err:
@@ -379,7 +379,7 @@ def get_mediaconch(dpath: str, policy: str) -> bool:
     """
 
     cmd = ["mediaconch", "--force", "-p", policy, dpath]
-    result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    result = subprocess.run(cmd, capture_output=True, text=True)
     return result.stdout.startswith(f"pass! {dpath}")
 
 
@@ -528,7 +528,8 @@ def make_metadata(fpath: str, arg: str) -> str:
     elif arg == "mdata_full_json":
         data = mediainfo_create("-f", "JSON", fpath)
 
-    return data.decode("utf-8").strip()
+    if data:
+        return data.decode("utf-8").strip()
 
 
 def mediainfo_create(arg: str, output_type: str, filepath: str, mediainfo_path: Optional[str] = None) -> Optional[bytes]:
@@ -544,7 +545,7 @@ def mediainfo_create(arg: str, output_type: str, filepath: str, mediainfo_path: 
     ]
 
     try:
-        results = subprocess.run(command, shell=False, capture_output=True, errors="replace")
+        results = subprocess.run(command, shell=False, capture_output=True)
     except Exception as err:
         print(err)
         return None
