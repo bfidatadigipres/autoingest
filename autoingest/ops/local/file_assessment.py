@@ -82,18 +82,68 @@ def assess_filename(context: OpExecutionContext) -> Output:
     context.log.info(f"** Assessing file: {filename} ({filetype}, {filesize} bytes)")
     donor, incomplete_scan, screencraft = get_data_from_path(str(file_path))
 
-    filename_check = utils.check_filename(filename, screencraft)
-    if not filename_check:
-        context.log.info(f"Filename did not pass filename checks: {filename}")
-        errors.append("Filename formatted incorrectly")
-        do_ingest = False
-
     if screencraft is True:
         context.log.info("File path identified as Screencraft archive")
         object_number, part, whole = process_image_archive(filename)
     else:
         object_number = utils.get_object_number(filename)
         part, whole = utils.check_part_whole(filename)
+
+    if not incomplete_scan or part != 1 or whole != 1:
+        previous_part = check_for_multipart(filename, part, whole)
+        context.log.info(f"Previous part: {previous_part}")
+        if previous_part is True:
+            context.log.info(f"Mulitpart cleared for ingest: {filename}")
+        elif previous_part is False:
+            context.log.info(f"Part whole absent for multipart checks: {filename}")
+            errors.append(f"Cannot parse partWhole from filename {filename}")
+            do_ingest = False
+        elif isinstance(previous_part, str):
+            pp_field_details = db.lookup_file_details(previous_part)
+            if not pp_field_details:
+                try:
+                    ingests = get_media_ingests(object_number)
+                    if ingests and previous_part in ingests:
+                        context.log.info(f"Multipart found previously ingested to DPI and in CID: {ingests}")
+                except Exception as err:
+                    print(err)
+                    context.log.info("Skipping ingest - previous part has not been ingested yet")
+                    db.update_file_status(field_details[0], file_status="No Status", error_message="Waiting for previous part to ingest")
+                    return Output(
+                        {},
+                        metadata={
+                            "duration_sec": round(time.perf_counter() - tic, 3),
+                            "preview": f"Previous part not yet ingested: {filename} - previous part {previous_part}",
+                        },
+                    )
+            elif pp_field_details[2] is not None:
+                if pp_field_details[2] == "No Status":
+                    context.log.info("Skipping ingest - previous part has not been ingested yet")
+                    db.update_file_status(field_details[0], file_status="No Status")
+                    return Output(
+                        {},
+                        metadata={
+                            "duration_sec": round(time.perf_counter() - tic, 3),
+                            "preview": f"Previous part not yet ingested: {filename} - previous part {previous_part}",
+                        },
+                    )
+            else:
+                if pp_field_details[6] == "FALSE":
+                    context.log.info("Skipping ingest - previous part has not been ingested yet")
+                    db.update_file_status(field_details[0], file_status="No Status")
+                    return Output(
+                        {},
+                        metadata={
+                            "duration_sec": round(time.perf_counter() - tic, 3),
+                            "preview": f"Previous part not yet ingested: {filename} - previous part {previous_part}",
+                        },
+                    )
+
+    filename_check = utils.check_filename(filename, screencraft)
+    if not filename_check:
+        context.log.info(f"Filename did not pass filename checks: {filename}")
+        errors.append("Filename formatted incorrectly")
+        do_ingest = False
 
     if not part or not whole:
         context.log.info(f"Part whole failed checks: {filename}")
@@ -147,7 +197,7 @@ def assess_filename(context: OpExecutionContext) -> Output:
         except Exception as err:
             context.log.warning(f"CID API error during file_type check: {err}")
             file_type_match = False
-            errors.append(f"Cannot reach CID database API")
+            errors.append("Cannot reach CID database API")
             do_ingest = False
         if not file_type_match and ftype:
             context.log.warning(f"Extension {filetype} does not match file type in record")
@@ -155,18 +205,18 @@ def assess_filename(context: OpExecutionContext) -> Output:
             do_ingest = False
         elif not file_type_match and not ftype:
             context.log.info(f"File exension does not match CID Item file_type: {ftype}")
-            errors.append(f"Invalid <file_type> in Collect record")
+            errors.append("Invalid <file_type> in Collect record")
             do_ingest = False
         else:
             context.log.info(f"File extension {filetype} matches CID record file type {ftype}")
 
     media_check = utils.check_file_has_media_rec(filename)
     if media_check is None:
-        context.log.info(f"Media dB could not be reached...")
-        errors.append(f"Cannot reach CID database API")
+        context.log.info("Media dB could not be reached...")
+        errors.append("Cannot reach CID database API")
         do_ingest = False
     if media_check is True:
-        context.log.info(f"Filename already matched to CID media record!")
+        context.log.info("Filename already matched to CID media record!")
         errors.append(f"Filename already has a CID Media record: {filename}")
         do_ingest = False
     context.log.info(f"No CID Media record found for file: {filename}")
@@ -178,25 +228,6 @@ def assess_filename(context: OpExecutionContext) -> Output:
         context.log.info(f"File has already been ingested to Black Pearl: {filename} - Buckets {bucket_list}")
         errors.append(f"Filename has already been ingested to DPI: <{filename}>")
         do_ingest = False
-
-    if not incomplete_scan or part != 1 or whole != 1:
-        previous_part = check_for_multipart(filename, part, whole)
-        if previous_part is False:
-            context.log.info(f"Part whole absent for multipart checks: {filename}")
-            errors.append(f"Cannot parse partWhole from filename {filename}")
-            do_ingest = False
-        elif previous_part is True:
-            pass
-        elif previous_part:
-            pp_field_details = db.lookup_file_details(previous_part)
-            if not pp_field_details:
-                context.log.info(f"Skipping ingest - previous part has not been ingested yet")
-                errors.append("Skip object as previous part not yet ingested or queued for ingest")
-                do_ingest = False
-            if pp_field_details[6] == "FALSE":
-                context.log.info(f"Skipping ingest - previous part has not been ingested yet")
-                errors.append("Skip object as previous part not yet ingested or queued for ingest")
-                do_ingest = False
 
     returns = {}
     returns["file_name"] = filename
@@ -233,7 +264,7 @@ def assess_filename(context: OpExecutionContext) -> Output:
     context.log.info(autoingest_path)
 
     if do_ingest:
-        returns["file_status"] = "assessed"
+        returns["file_status"] = "processing"
     returns["part"] = part
     returns["whole"] = whole
     returns["ffprobe_exit"] = ffprobe_exit
@@ -352,9 +383,9 @@ def get_data_from_path(fpath: str) -> Tuple[str, bool, bool]:
 
 
 def check_mime_type(fpath: str) -> str:
-    mime = utils.sort_ext(fpath)
+    ext = os.path.splitext(fpath)[-1].lstrip(".")
+    mime = utils.sort_ext(ext)
     if not mime:
-        ext = os.path.splitext(fpath)[-1]
         if ext == ".ts":
             return 'video'
         mime = magic.from_file(fpath, mime=True)
@@ -443,6 +474,7 @@ def check_for_multipart(filename: str, part: int | None, whole: int | None) -> U
     if part is None or whole is None:
         return False
 
+    ext = filename.split(".")[-1]
     file_split = filename.split("_")
     if len(file_split) == 4:
         file = "_".join(file_split[:3])
@@ -465,4 +497,32 @@ def check_for_multipart(filename: str, part: int | None, whole: int | None) -> U
     previous = part - 2
     previous_part = filename_range[previous]
 
-    return previous_part
+    return f"{previous_part}.{ext}"
+
+
+def get_media_ingests(object_number: str) -> Optional[list[str]]:
+    """
+    Use object_number to retrieve all media records
+    """
+
+    search = f'object.object_number="{object_number}"'
+    hits, record = adlib.retrieve_record(
+        CID_API, "media", search, "0", ["imagen.media.original_filename"]
+    )
+    if hits is None:
+        print(f'"CID API was unreachable for Media search: {search}')
+        raise Exception(f"CID API was unreachable for Media search: {search}")
+    if record is None:
+        print(f"No digitised assets found for this object_number: {object_number}")
+        return None
+
+    original_filenames = []
+    try:
+        for r in record:
+            filename = adlib.retrieve_field_name(r, "imagen.media.original_filename")[0]
+            original_filenames.append(filename)
+    except Exception as err:
+        print(err)
+        return None
+
+    return original_filenames
