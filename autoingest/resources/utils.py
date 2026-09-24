@@ -14,6 +14,7 @@ import hashlib
 import subprocess
 from typing import Final, Optional, Union, List, Tuple
 import ffmpeg
+from tenacity import retry, stop_after_attempt
 
 # BFI library
 import autoingest.resources.adlib as adlib
@@ -265,6 +266,12 @@ def check_part_whole(fname: str) -> Tuple[Optional[int], Optional[int]]:
     if not match:
         print("* Part-whole has illegal charcters...")
         return None, None
+    if len(fname.split(".")) != 2:
+        print("* Part-whole has illegal charcters...")
+        return None, None
+    if "-" in str(fname):
+        print("* Part-whole has illegal charcters...")
+        return None, None
     part, whole = [int(i) for i in match.group(1).split("of")]
     len_check = fname.split("_")[-1].split(".")[0]
     str_part, str_whole = len_check.split("of")
@@ -287,7 +294,12 @@ def get_object_number(fname: str) -> Optional[str]:
         object_number: Optional[str] = "-".join(splits[:-1])
     except Exception:
         object_number = None
-    return object_number
+    if len(object_number.split("-")) == 2:
+        return object_number
+    elif len(object_number.split("-")) == 3:
+        return object_number
+    else:
+        return None
 
 
 def sort_ext(ext: str) -> Optional[str]:
@@ -460,6 +472,8 @@ def fetch_item_priref(ob_num: str) -> str:
     """
     Retrieve item priref, title from CID
     """
+    if not ob_num:
+        return ""
     ob_num = ob_num.strip()
     search = f"object_number='{ob_num}'"
     print(f"Search used against CID Collect dB: {search}")
@@ -533,8 +547,11 @@ def make_metadata(fpath: str, arg: str) -> str:
 
     if data:
         return data.decode("utf-8").strip()
+    else:
+        return ""
 
 
+@retry(stop=stop_after_attempt(10))
 def mediainfo_create(arg: str, output_type: str, filepath: str, mediainfo_path: Optional[str] = None) -> Optional[bytes]:
     """
     Output mediainfo data to text files
@@ -551,9 +568,8 @@ def mediainfo_create(arg: str, output_type: str, filepath: str, mediainfo_path: 
         results = subprocess.run(command, shell=False, capture_output=True)
     except Exception as err:
         print(err)
-        return None
+        raise Exception
 
-    # Check file created has contents
     if results.stdout:
         return results.stdout
     if results.stderr:
