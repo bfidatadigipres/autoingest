@@ -2,6 +2,7 @@ import os
 import json
 import time
 import logging
+from datetime import datetime
 from typing import Any
 
 import psycopg2
@@ -200,7 +201,6 @@ class WorkflowDatabase:
                     return True
         return False
 
-
     def try_claim_file(
         self, file_name: str, file_path: str
     ) -> tuple[int | None, str | None, str | None]:
@@ -209,11 +209,12 @@ class WorkflowDatabase:
                 cur.execute(
                     "SELECT id, file_status, file_path FROM app.file_catalogue "
                     "WHERE file_name = %s "
-                    "ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
+                    "ORDER BY id ASC LIMIT 1 FOR UPDATE",
                     (file_name,),
                 )
                 existing = cur.fetchone()
                 if existing is None:
+                    logger.info(f"try_claim_file: No existing record for {file_name}, inserting new record")
                     cur.execute(
                         "INSERT INTO app.file_catalogue "
                         "(file_name, file_path, file_status) "
@@ -221,15 +222,25 @@ class WorkflowDatabase:
                         (file_name, file_path),
                     )
                     return (cur.fetchone()[0], None, None)
-                if existing[1] in ("No Status", "Failed assessment"):
-                    cur.execute(
+                elif existing[1].strip() in ("No Status", "Failed assessment"):
+                    logger.info(
+                        f"try_claim_file: Found retryable record for {file_name}: "
+                        f"id={existing[0]}, status='{existing[1]}', path='{existing[2]}'"
+                    )
+                    self._retry_query(
+                        conn, cur,
                         "UPDATE app.file_catalogue "
                         "SET file_status = 'processing', updated_at = NOW() "
                         "WHERE id = %s",
                         (existing[0],),
                     )
-                    return (existing[0], None, None)
-                return (None, existing[1], existing[2])
+                    return (existing[0], existing[1], existing[2])
+                else:
+                    logger.info(
+                        f"try_claim_file: Found non-retryable record for {file_name}: "
+                        f"id={existing[0]}, status='{existing[1]}', path='{existing[2]}'"
+                    )
+                    return (None, existing[1], existing[2])
 
     def insert_duplicate_error(
         self, file_name: str, file_path: str, existing_status: str, existing_path: str
@@ -317,18 +328,25 @@ class WorkflowDatabase:
                     (file_id,),
                 )
 
-    def batch_lookup_file_statuses(self, file_paths: set[str]) -> dict[str, str]:
+    def batch_lookup_file_states(
+        self, file_paths: set[str]
+    ) -> dict[str, tuple[str, str | None, datetime]]:
         if not file_paths:
             return {}
         placeholders = ", ".join(["%s"] * len(file_paths))
         query = (
-            f"SELECT file_path, file_status FROM app.file_catalogue "
-            f"WHERE file_path IN ({placeholders})"
+            f"SELECT file_path, file_status, error_message, updated_at "
+            f"FROM app.file_catalogue "
+            f"WHERE file_path IN ({placeholders}) "
+            f"ORDER BY id ASC"
         )
         with self.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(query, list(file_paths))
-                return {row[0]: row[1] for row in cur.fetchall()}
+                states = {}
+                for row in cur.fetchall():
+                    states.setdefault(row[0], (row[1], row[2], row[3]))
+                return states
 
     def record_pipeline_event(
         self,
