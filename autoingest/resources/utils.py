@@ -23,6 +23,7 @@ STORAGE_JSON: str = os.path.join(os.environ.get("LOG_PATH"), "storage_control.js
 CONTROL_JSON: str = os.path.join(os.environ.get("LOG_PATH"), "downtime_control.json")
 PREFIX = ["N", "C", "PD", "SPD", "PBS", "PBM", "PBL", "SCR", "CA"]
 DPI_BUCKETS = os.environ.get("DPI_BUCKET")
+WAITING_FOR_PREVIOUS_PART_MSG: Final = "Waiting for previous part to ingest"
 
 ACCEPTED_EXT: Final = [
     "avi",
@@ -58,6 +59,7 @@ ACCEPTED_EXT: Final = [
     "txt",
     "vtt",
     "ttml",
+    "m4v",
 ]
 
 
@@ -99,6 +101,7 @@ def accepted_file_type(ext: str) -> Optional[str]:
         "pdf": "pdf",
         "txt": "txt",
         "ttml": "ttml",
+        "m4v": "m4v",
     }
 
     ext = ext.lower()
@@ -318,6 +321,7 @@ def sort_ext(ext: str) -> Optional[str]:
             "ts",
             "mpeg",
             "m2ts",
+            "m4v",
         ],
         "image": ["png", "gif", "jpeg", "jpg", "tif", "pct", "tiff"],
         "audio": ["wav", "flac", "mp3"],
@@ -496,6 +500,7 @@ def fetch_item_priref(ob_num: str) -> str:
     return priref or ""
 
 
+@retry(stop=stop_after_attempt(10))
 def check_file_has_media_rec(
     fname: str
 ) -> bool | None:
@@ -510,11 +515,11 @@ def check_file_has_media_rec(
         hits = adlib.retrieve_record(CID_API, "media", search, "0")[0]
     except Exception as err:
         print(f"Unable to retrieve CID Media record {err}")
-        return None
+        raise Exception
 
     if hits is None:
         print(f"CID API was unreachable for Media search: {search}")
-        return None
+        raise Exception
 
     print(f"check_media_record(): AdlibV3 record for hits: {hits}")
     if int(hits) >= 1:
@@ -576,7 +581,7 @@ def mediainfo_create(arg: str, output_type: str, filepath: str, mediainfo_path: 
         return results.stderr
 
 
-def cid_media_append(priref: str, data: list[str]) -> Optional[bool]:
+def cid_media_append(priref: str, data: list[str], filename: str) -> Optional[bool]:
     """
     Receive data and priref and append to CID media record
     """
@@ -588,13 +593,14 @@ def cid_media_append(priref: str, data: list[str]) -> Optional[bool]:
 
     try:
         rec = adlib.post(CID_API, payload, "media", "updaterecord")
+        print(rec)
     except Exception as err:
         print(f"cid_media_append(): CID API unreachable — {err}")
         return False
     if rec is None:
         return False
 
-    if "access_rendition" in str(rec):
+    if filename in str(rec):
         return True
 
 
