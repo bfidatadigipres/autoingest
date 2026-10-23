@@ -29,6 +29,27 @@ def assess_filename(context: OpExecutionContext) -> Output:
         filename, str(file_path)
     )
     if claimed_id is None:
+        already_in_progress = (
+            existing_path == str(file_path)
+            and existing_status in {
+                "processing",
+                "assessed",
+                "generating_checksum",
+                "checksummed",
+                "cataloguing",
+            }
+        )
+        if already_in_progress:
+            context.log.info(
+                f"{filename} is already in progress at this path — skipping"
+            )
+            return Output(
+                {},
+                metadata={
+                    "duration_sec": round(time.perf_counter() - tic, 3),
+                    "preview": f"Already in progress: {filename}",
+                },
+            )
         if existing_status is not None:
             db.insert_duplicate_error(
                 filename, str(file_path), existing_status, existing_path or "unknown"
@@ -94,7 +115,7 @@ def assess_filename(context: OpExecutionContext) -> Output:
         db.update_file_status(
             field_details[0],
             file_status="No Status",
-            error_message="Waiting for previous part to ingest",
+            error_message=utils.WAITING_FOR_PREVIOUS_PART_MSG,
         )
         return Output(
             {},
@@ -119,14 +140,17 @@ def assess_filename(context: OpExecutionContext) -> Output:
                 context.log.info("Previous part not found in PostgreSQL. Checking CID Media records...")
                 try:
                     ingests = get_media_ingests(object_number)
+                    context.log.info(f"Previous ingests: {ingests}")
                     if ingests and previous_part in ingests:
                         context.log.info(f"Multipart found previously ingested to DPI and in CID: {ingests}")
+                    elif ingests and previous_part.split(".")[0] in str(ingests):
+                        context.log.info(f"Multipart found previously ingested to DPI and in CID with different extension: {ingests}")
                     else:
                         return _defer_for_previous_part(previous_part)
                 except Exception as err:
                     context.log.error(f"CID Media search failed: {err}")
                     return _defer_for_previous_part(previous_part)
-            elif pp_field_details[2] == "No Status":
+            elif pp_field_details[2] in ("No Status", "Failed assessment"):
                 return _defer_for_previous_part(previous_part)
             elif len(pp_field_details) > 6 and pp_field_details[6] == "FALSE":
                 return _defer_for_previous_part(previous_part)

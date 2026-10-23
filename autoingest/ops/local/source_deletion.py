@@ -22,7 +22,7 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
             cur.execute(
                 "SELECT id, file_status, file_path, bp_job_id, proxy_video_path, "
                 "proxy_image_path, proxy_thumb_path, cid_media_priref, checksum_md5, "
-                "checksum_date, mime_type "
+                "checksum_date, mime_type, source "
                 "FROM app.file_catalogue WHERE file_name = %s "
                 "ORDER BY created_at ASC LIMIT 1",
                 (file_name,),
@@ -43,6 +43,7 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
     checksum_md5 = row[8] or ""
     checksum_date = row[9] or ""
     mime_type = row[10] or ""
+    source = row[11] or ""
 
     if file_status == "deleting_source":
         context.log.info(f"File {file_name} is already being cleaned up. Skipping.")
@@ -74,11 +75,11 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
     if mime_type in ['video', 'image']:
         try:
             media_data = []
-            if proxy_video_path:
+            if len(proxy_video_path) > 0:
                 media_data.append(f"<access_rendition.mp4>{Path(proxy_video_path).name}</access_rendition.mp4>")
-            if proxy_image_path:
+            if len(proxy_image_path) > 0:
                 media_data.append(f"<access_rendition.largeimage>{Path(proxy_image_path).name}</access_rendition.largeimage>")
-            if proxy_thumb_path:
+            if len(proxy_thumb_path) > 0:
                 media_data.append(f"<access_rendition.thumbnail>{Path(proxy_thumb_path).name}</access_rendition.thumbnail>")
             if checksum_md5 and checksum_date:
                 media_data.append(f"<Checksum><checksum.value>{checksum_md5}</checksum.value><checksum.type>MD5</checksum.type>")
@@ -88,9 +89,10 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
                 media_data.append(f"<edit.time>{str(datetime.datetime.now())[11:19]}</edit.time>")
                 media_data.append("<edit.notes>Automated bulk checksum and proxy documentation.</edit.notes></Edit>")
 
+            context.log.info(f"Data to be written to CID media record:\n{media_data}")
             if media_priref and media_data:
                 cid_tic = time.perf_counter()
-                success = utils.cid_media_append(media_priref, media_data)
+                success = utils.cid_media_append(media_priref, media_data, file_name)
                 cid_toc = time.perf_counter()
                 cid_update_time = round(cid_toc - cid_tic, 3)
                 if not success:
@@ -103,7 +105,11 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
                 cid_update_time = 0.0
                 context.log.info(f"Skipping CID update — no media priref or proxy data for {file_name}")
 
-            db.update_file_status(file_id, proxy_created=True)
+            has_proxy = bool(proxy_video_path or proxy_image_path or proxy_thumb_path)
+            context.log.info(f"Has proxy bool: {has_proxy}")
+            db.update_file_status(file_id, proxy_created=has_proxy)
+            if not has_proxy and source in ['Netflix', 'Disney', 'Amazon']:
+                context.log.info(f"Source is {source} — no proxy created (expected)")
 
         except Exception:
             _rollback_deleting_status(db, file_id)
