@@ -186,13 +186,15 @@ A read-only Flask Blueprint at `/klc` designed for KLC colleagues to review file
 
 ### Pipeline Dashboard (Streamlit)
 
-A Streamlit-based monitoring dashboard at `autoingest/dashboard/` with 5 tabs:
+A Streamlit-based monitoring dashboard at `autoingest/dashboard/` with 7 tabs:
 
 | Tab | Contents |
 |---|---|
 | Overview | 6 metric cards (files today, completed, errored, GB processed, avg encode, avg total), per-storage 24h stacked bar chart (green=complete, blue=processing per-status) |
-| Performance | Encode time histogram coloured by storage, stage timing bar chart, timing summary table, top-20 slowest encodes |
+| Performance | 7-day encode time histogram and box plot by storage, per-storage summary, stage timing bar chart, timing summary table, top-20 slowest encodes |
+| Workers | Live Celery worker status: online/offline, active and reserved tasks, concurrency, utilisation, uptime and tasks since worker start |
 | Throughput | Files + GB per hour (7 days) aggregate graph, per-storage breakdown via dropdown selector |
+| Storage Types | File format counts per storage, filterable by storage, with a summary pivot table |
 | Errors | Error distribution bar chart, files-with-errors table (100 most recent) |
 | File Lookup | Search by file name → file details, all pipeline runs with run IDs, per-stage timing bar chart, raw pipeline_events JSON dump |
 
@@ -203,6 +205,8 @@ export WORKFLOW_PG_HOST=...
 export WORKFLOW_PG_USERNAME=...
 export WORKFLOW_PG_PASSWORD=...
 export WORKFLOW_PG_DB=...
+export CELERY_BROKER_URL=redis://:password@redis-server:6379/0
+export CELERY_INSPECT_TIMEOUT=1.5    # optional — Celery inspect timeout (default 1.5)
 export DASHBOARD_REFRESH=60          # optional — auto-refresh seconds (default 60)
 export DASHBOARD_MAX_ROWS=500        # optional — max rows in data tables (default 500)
 streamlit run autoingest/dashboard/app.py --server.port 8501
@@ -318,6 +322,7 @@ Variables marked **Required** will raise a `KeyError` at import time if missing.
 | `DS3_ENDPOINT` `DS3_ACCESS_KEY` `DS3_SECRET_KEY` | **Yes** (ds3 SDK) | — | `bp_utils.py` (implicit via `ds3.createClientFromEnv()`) | Black Pearl S3 credentials |
 | `DASHBOARD_REFRESH` | No | `60` | `dashboard/config.py` | Streamlit dashboard auto-refresh interval (seconds) |
 | `DASHBOARD_MAX_ROWS` | No | `500` | `dashboard/config.py` | Max rows in dashboard data tables |
+| `CELERY_INSPECT_TIMEOUT` | No | `1.5` | `dashboard/config.py` | Timeout (seconds) for the dashboard's Celery worker inspect calls |
 
 ### What to strip or replace when forking
 

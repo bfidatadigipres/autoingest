@@ -1,6 +1,6 @@
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import pandas as pd
 
 
 _ERROR_STATUSES = {"Failed assessment", "Failed validation", "validation_failure"}
@@ -147,7 +147,7 @@ def stage_timing_bar(stage_data: list[dict]) -> go.Figure:
     return fig
 
 
-def encode_histogram(encode_data: list[dict]) -> go.Figure:
+def encode_histogram(encode_data: list[dict], log_x: bool = False) -> go.Figure:
     df = pd.DataFrame(encode_data)
     if df.empty or "encode_time_sec" not in df.columns:
         return go.Figure()
@@ -157,12 +157,85 @@ def encode_histogram(encode_data: list[dict]) -> go.Figure:
     fig = px.histogram(
         df,
         x="encode_time_sec",
-        nbins=30,
+        nbins=50,
         color="storage",
-        title="Encode Time Distribution (by storage)",
+        barmode="overlay",
+        opacity=0.65,
+        title="Encode Time Distribution — Last 7 Days (by storage)",
         labels={"encode_time_sec": "Encode time (seconds)", "storage": "Storage"},
     )
-    fig.update_layout(legend=dict(orientation="h", y=1.0, yanchor="bottom"))
+    if log_x:
+        df = df[df["encode_time_sec"] > 0]
+        if df.empty:
+            return go.Figure()
+        fig.update_xaxes(type="log")
+    fig.update_layout(
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
+        bargap=0.05,
+    )
+    return fig
+
+
+def encode_box_by_storage(encode_data: list[dict]) -> go.Figure:
+    df = pd.DataFrame(encode_data)
+    if df.empty or "encode_time_sec" not in df.columns:
+        return go.Figure()
+    df = df.dropna(subset=["encode_time_sec"])
+    if df.empty:
+        return go.Figure()
+    fig = px.box(
+        df,
+        x="storage",
+        y="encode_time_sec",
+        color="storage",
+        points="outliers",
+        title="Encode Time Distribution by Storage — Last 7 Days",
+        labels={"encode_time_sec": "Encode time (seconds)", "storage": "Storage"},
+    )
+    fig.update_layout(
+        showlegend=False,
+        xaxis_tickangle=-35,
+        height=420,
+    )
+    return fig
+
+
+def worker_utilisation_bar(rows: list[dict]) -> go.Figure:
+    df = pd.DataFrame(rows)
+    if df.empty or "concurrency" not in df.columns:
+        return go.Figure()
+    if "online" in df.columns:
+        df = df[df["online"]]
+    df = df[df["concurrency"].notna()].copy()
+    if df.empty:
+        return go.Figure()
+    df["free"] = (df["concurrency"] - df["active"]).clip(lower=0)
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        name="Active",
+        y=df["worker"],
+        x=df["active"],
+        orientation="h",
+        marker_color="#2ecc71",
+        hovertemplate="%{y}<br>Active: %{x}<extra></extra>",
+    ))
+    fig.add_trace(go.Bar(
+        name="Free",
+        y=df["worker"],
+        x=df["free"],
+        orientation="h",
+        marker_color="#d5d8dc",
+        hovertemplate="%{y}<br>Free: %{x}<extra></extra>",
+    ))
+    fig.update_layout(
+        barmode="stack",
+        title="Online Worker Utilisation — Active vs Free Slots",
+        xaxis_title="Slots",
+        yaxis_title="Worker",
+        height=max(300, len(df) * 35 + 100),
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
+    )
     return fig
 
 

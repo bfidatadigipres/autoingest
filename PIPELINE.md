@@ -112,14 +112,17 @@ autoingest/
 │   │
 │   └── dashboard/                Streamlit Pipeline Monitor (port 8501)
 │       ├── __init__.py
-│       ├── config.py             DB connection, refresh interval env vars
-│       ├── queries.py            SQL queries (storage 24h breakdown, encode perf,
+│       ├── config.py             DB connection, refresh interval, Celery workers env vars
+│       ├── queries.py            SQL queries (storage 24h breakdown, 7-day encode perf,
 │       │                          throughput by storage, error distribution)
 │       ├── charts.py             Plotly chart builders (storage stacked bar,
-│       │                          storage-coloured histogram, throughput line)
+│       │                          storage-coloured histogram and box plot,
+│       │                          worker utilisation, throughput line)
+│       ├── workers.py            Celery Workers tab — live inspect status,
+│       │                          active/reserved tasks, concurrency and uptime
 │       ├── file_view.py          File Lookup tab — single-file search, runs,
 │       │                          timings, raw pipeline events
-│       └── app.py                Entry point — 5-tab layout, sidebar summaries
+│       └── app.py                Entry point — 7-tab layout, sidebar summaries
 │
 └── tests/                        pytest test suite
     ├── conftest.py

@@ -1,10 +1,8 @@
-import streamlit as st
 import pandas as pd
+import streamlit as st
 
-from autoingest.dashboard.config import REFRESH_SECONDS, MAX_ROWS
-from autoingest.dashboard import queries
-from autoingest.dashboard import charts
-from autoingest.dashboard import file_view
+from autoingest.dashboard import charts, file_view, queries, workers
+from autoingest.dashboard.config import REFRESH_SECONDS
 
 
 st.set_page_config(
@@ -15,7 +13,26 @@ st.set_page_config(
 
 st.title("BFI National Archive — Autoingest Pipeline Monitor")
 
-tabs = st.tabs(["Overview", "Performance", "Throughput", "Storage Types", "Errors", "File Lookup"])
+
+@st.cache_data(ttl=REFRESH_SECONDS, show_spinner=False)
+def fetch_encode_distribution_cached():
+    return queries.fetch_encode_distribution()
+
+
+@st.cache_data(ttl=REFRESH_SECONDS, show_spinner=False)
+def fetch_encode_performance_cached():
+    return queries.fetch_encode_performance()
+
+
+tabs = st.tabs([
+    "Overview",
+    "Performance",
+    "Workers",
+    "Throughput",
+    "Storage Types",
+    "Errors",
+    "File Lookup",
+])
 
 
 # ─── Tab 1: Overview ───
@@ -50,15 +67,54 @@ with tabs[0]:
 # ─── Tab 2: Performance ───
 
 with tabs[1]:
-    st.caption(f"Showing up to {MAX_ROWS} rows.")
+    st.caption(
+        "Encode charts and tables cover records updated in the last 7 days."
+    )
 
-    encode_data = queries.fetch_encode_performance()
+    encode_distribution = fetch_encode_distribution_cached()
+    encode_data = fetch_encode_performance_cached()
     stage_data = queries.fetch_stage_timings()
 
-    st.plotly_chart(
-        charts.encode_histogram(encode_data),
-        width="stretch",
-    )
+    st.subheader("Encode Time Distribution — Last 7 Days")
+    if encode_distribution:
+        log_x = st.checkbox(
+            "Log scale (x-axis)",
+            value=False,
+            key="encode_log_scale",
+        )
+        st.plotly_chart(
+            charts.encode_histogram(encode_distribution, log_x=log_x),
+            width="stretch",
+        )
+
+        st.subheader("Encode Time by Storage — Last 7 Days")
+        st.plotly_chart(
+            charts.encode_box_by_storage(encode_distribution),
+            width="stretch",
+        )
+
+        st.subheader("Encode Time Summary — Last 7 Days")
+        df_dist = pd.DataFrame(encode_distribution)
+        summary = df_dist.groupby("storage", as_index=False).agg(
+            Files=("encode_time_sec", "count"),
+            Mean=("encode_time_sec", "mean"),
+            Median=("encode_time_sec", "median"),
+            P95=("encode_time_sec", lambda s: s.quantile(0.95)),
+            Max=("encode_time_sec", "max"),
+        )
+        for column in ["Mean", "Median", "P95", "Max"]:
+            summary[column] = summary[column].apply(
+                lambda value: (
+                    f"{float(value) / 60:.1f} min"
+                    if pd.notna(value)
+                    else ""
+                )
+            )
+        summary = summary.sort_values("Files", ascending=False)
+        st.dataframe(summary, width="stretch", hide_index=True)
+    else:
+        st.info("No encode data in the last 7 days.")
+
     st.plotly_chart(
         charts.stage_timing_bar(stage_data),
         width="stretch",
@@ -72,7 +128,7 @@ with tabs[1]:
         df_stage["max_sec"] = df_stage["max_sec"].apply(lambda v: f"{float(v):.1f}" if v else "")
         st.dataframe(df_stage, width="stretch", hide_index=True)
 
-    st.subheader("Slowest Encodes")
+    st.subheader("Slowest Encodes — Last 7 Days")
     if encode_data:
         df_enc = pd.DataFrame(encode_data)
         df_enc["size_gb"] = df_enc["file_size"].apply(
@@ -82,18 +138,34 @@ with tabs[1]:
             lambda t: f"{float(t) / 60:.1f}" if t else ""
         )
         st.dataframe(
-            df_enc[["file_name", "encode_min", "size_gb", "height", "width", "source"]].head(20),
+            df_enc[[
+                "file_name",
+                "encode_min",
+                "size_gb",
+                "height",
+                "width",
+                "source",
+                "storage",
+            ]].head(20),
             width="stretch",
             hide_index=True,
         )
 
     if st.button("Force refresh", key="refresh_perf"):
+        fetch_encode_distribution_cached.clear()
+        fetch_encode_performance_cached.clear()
         st.rerun()
 
 
-# ─── Tab 3: Throughput ───
+# ─── Tab 3: Workers ───
 
 with tabs[2]:
+    workers.render()
+
+
+# ─── Tab 4: Throughput ───
+
+with tabs[3]:
     throughput_hour = queries.fetch_throughput_by_hour()
 
     st.caption(
@@ -162,9 +234,9 @@ with tabs[2]:
         st.rerun()
 
 
-# ─── Tab 4: Storage Types ───
+# ─── Tab 5: Storage Types ───
 
-with tabs[3]:
+with tabs[4]:
     filetype_data = queries.fetch_storage_filetype_counts()
 
     if filetype_data:
@@ -203,9 +275,9 @@ with tabs[3]:
         st.rerun()
 
 
-# ─── Tab 5: Errors ───
+# ─── Tab 6: Errors ───
 
-with tabs[4]:
+with tabs[5]:
     error_counts = queries.fetch_error_distribution()
     error_files = queries.fetch_files_with_errors(100)
 
@@ -227,9 +299,9 @@ with tabs[4]:
         st.rerun()
 
 
-# ─── Tab 6: File Lookup ───
+# ─── Tab 7: File Lookup ───
 
-with tabs[5]:
+with tabs[6]:
     file_view.render()
 
 
