@@ -46,6 +46,10 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
         context.log.warning(f"File {file} has status '{status}' — expected 'File cleared for ingest'.")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
 
+    if not file_info[22].strip() or file_info[22].strip() == "":
+        context.log.warning(f"File {file} has no local checksum — cannot proceed with validation.")
+        return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})       
+
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
