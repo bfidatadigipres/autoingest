@@ -556,7 +556,7 @@ def manipulate_data(key: str, selection: str) -> str | None:
     if selection.lower() == "top field first":
         return "TFF"
     if ".total_gigabytes" in key and "." in str(selection):
-        return str(selection).split(".")[0]
+        return str(selection).split(".")[0].replace(" ", "")
     if ".total_gigabytes" in key and "GiB" in selection:
         return selection.split(" GiB")[0]
     elif ".total_gigabytes" in key and "MiB" in selection:
