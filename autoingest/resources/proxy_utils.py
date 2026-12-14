@@ -35,6 +35,7 @@ def build_audio_args(
     mixed_dict: Optional[dict[str, int]],
     fl_fr: bool,
     twelve_chnl: bool,
+    sixteen_chnl: bool,
 ) -> list[str]:
     """Build the audio-mapping portion of the FFmpeg command."""
     if mixed_dict:
@@ -56,6 +57,12 @@ def build_audio_args(
             "-map", "0:a?",
             "-af", "pan=stereo|c0=FL+0.707*FC|c1=FR+0.707*FC",
             "-c:a", "aac", "-b:a", "192k", "-dn",
+        ]
+    if sixteen_chnl:
+        return [
+            "-map", "0:a?", "-af", 
+            "aformat=channel_layouts=FL+FR+FC+LFE+BL+BR+FLC+FRC+SL+SR+TFL+TFR+TBL+TBR+TSL+TSR,pan=stereo|FL < 1.0*FL + 0.707*FC + 0.85*FLC + 0.707*SL + 0.5*BL + 0.707*TFL + 0.5*TSL + 0.35*TBL + 0.25*LFE | FR < 1.0*FR + 0.707*FC + 0.85*FRC + 0.707*SR + 0.5*BR + 0.707*TFR + 0.5*TSR + 0.35*TBR + 0.25*LFE,loudnorm=I=-16:TP=-1.5:LRA=11",
+            "-c:a", "aac", "-b:a", "192k", "-dn"
         ]
     if default and audio:
         print(f"Default {default}, Audio {audio}")
@@ -512,21 +519,27 @@ def check_for_fl_fr(fpath: str) -> bool:
     return False
 
 
-def check_for_twelve_channel_audio(fullpath: str) -> bool:
+def check_for_multi_channel_audio(fullpath: str) -> bool:
     """
     Additional check for increase in complex audio
     """
     twelve_chnl = False
+    sixteen_chnl = False
     discretes = utils.get_metadata("Audio", "ChannelLayout", fullpath)
     if "Discrete" in discretes:
-        if discretes.count("Discrete") >= 12:
+        if discretes.count("Discrete") == 12:
             twelve_chnl = True
+        elif discretes.count("Discrete") >=16:
+            sixteen_chnl = True
+
     audio_channels = utils.get_metadata("General", "Audio_Channels_Total", fullpath)
     audio_count = utils.get_metadata("General", "AudioCount", fullpath)
     if audio_count.strip() == "1" and audio_channels.strip() == "12":
         twelve_chnl = True
+    elif audio_count.strip() == "1" and audio_channels.strip() == "16":
+        sixteen_chnl = True
 
-    return twelve_chnl
+    return twelve_chnl, sixteen_chnl
 
 
 def call_ffmpeg_command(ffmpeg_cmd: list[str]) -> subprocess.CompletedProcess:
