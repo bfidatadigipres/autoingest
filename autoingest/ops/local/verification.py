@@ -1,16 +1,13 @@
-from ...resources import utils
-from ...resources import bp_utils as bp
-from ...resources import adlib
-
 import os
 import time
-import json
-from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Any, Optional
 from dagster import op, Out, Output, OpExecutionContext
 
-JSON_PATH = os.path.join(os.environ.get("LOG_PATH", ""), "black_pearl/")
+from ...resources import utils
+from ...resources import bp_utils as bp
+from ...resources import adlib
+
 CID_API = utils.get_current_api()
 
 
@@ -49,6 +46,10 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
         context.log.warning(f"File {file} has status '{status}' — expected 'File cleared for ingest'.")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
 
+    if not file_info[22].strip() or file_info[22].strip() == "":
+        context.log.warning(f"File {file} has no local checksum — cannot proceed with validation.")
+        return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})       
+
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -81,9 +82,13 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
         context.log.error(f"Ingest folder job ID does not match that stored for file: {file_info[46]}")
         _set_validation_status(db, file_info[0], "File cleared for ingest", "")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
-    json_path = retrieve_json_data(bp_job_id.strip())
-    if not json_path:
-        context.log.warning(f"Unable to locate file in JSON path:\n{json_path}")
+    put_status = bp.get_job_status(bp_job_id.strip())
+    if put_status == "IN_PROGRESS":
+        context.log.info("PUT completion still progressing...")
+        _set_validation_status(db, file_info[0], "bp_json_pending", "")
+        return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
+    elif put_status != "COMPLETED":
+        context.log.warning(f"PUT completion status is {put_status}")
         _set_validation_status(db, file_info[0], "bp_json_pending", "")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
 
@@ -92,12 +97,6 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
     ingest_retry_needed = False
     deletion_needed = False
     results = {}
-
-    success = check_for_failed_file(file, json_path)
-    if success:
-        validation_pass = False
-        ingest_retry_needed = True
-        errors.append(f"BlackPearl failed to ingest file {file}")
 
     bp_bucket = file_info[18]
     bucket_list = file_info[19]
@@ -122,6 +121,14 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
 
     if file_info[47] == "Group":
         local_checksum = file_info[22].strip()
+        if len(local_checksum) == 0:
+            context.log.warning(
+                "MD5 checksum for file was not retrieved. Please manually retrieve for file to advance"
+            )
+            validation_pass = False
+            deletion_needed = False
+            ingest_retry_needed = False
+            errors.append("MD5 checksum extraction failed: unable to verify file")
         if local_checksum.lower() != bp_checksum.lower():
             context.log.warning(f"Black Pearl version of {file} has different checksum to local:\n{bp_checksum}\n{local_checksum}")
             validation_pass = False
@@ -194,8 +201,8 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
 
     mcheck = utils.check_file_has_media_rec(file)
     if mcheck is None:
-        context.log.warning(f"Unable to retrieve response from API")
-        errors.append(f"Cannot reach CID media database API")
+        context.log.warning("Unable to retrieve response from API")
+        errors.append("Cannot reach CID media database API")
         validation_pass = False
     elif mcheck is True:
         context.log.info(
@@ -243,7 +250,7 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
                 results["do_ingest"] = True
                 results["validated"] = False
             else:
-                context.log.warning(f"Move error for {file_info['file_name']}:\n{err}")
+                context.log.warning(f"Move error for {file_info['file_name']}")
                 results["error_message"] = "Reingest requested - manual move of file to ingest path needed"
                 results["do_ingest"] = True
                 results["validated"] = False
@@ -385,48 +392,6 @@ def _record_verify_event(
         context.log.warning(f"Failed to record pipeline event for {file}: {exc}")
 
 
-def retrieve_json_data(job_id: str) -> Optional[str]:
-    json_file = [x for x in os.listdir(JSON_PATH) if str(job_id) in str(x)]
-    if json_file:
-        return os.path.join(JSON_PATH, json_file[0])
-    else:
-        return None
-
-
-def check_for_failed_file(file: str, json_file: str) -> bool:
-    failed_files = json_check(json_file)
-    if not failed_files:
-        return False
-    for ffile in failed_files:
-        for key, value in ffile.items():
-            if key == "Name":
-                if value == file:
-                    return True
-    return False
-
-
-def json_check(json_pth: str) -> Optional[str]:
-    with open(json_pth) as file:
-        dct = json.load(file)
-
-    notifications = None
-    for k, v in dct.items():
-        if k == "Notification":
-            notifications = v
-    if not isinstance(notifications, dict):
-        return None
-    events = None
-    for ky, vl in notifications.items():
-        if ky == "Event":
-            events = vl
-    if not isinstance(events, dict):
-        return None
-    for key, val in events.items():
-        if key == "ObjectsNotPersisted":
-            return val
-    return None
-
-
 def create_media_record(file_info: tuple) -> Optional[str]:
 
     record_data = [
@@ -476,16 +441,16 @@ def create_media_record(file_info: tuple) -> Optional[str]:
         elif hits > 1:
             print(f"Aborting: More than one CID media record matches file: {file_info[1]}")
         else:
-            print(f"No CID media record found for this file.")
+            print("No CID media record found for this file.")
 
     return media_priref
 
 
-def _time_window_last_15min(type: str) -> str:
+def _time_window_last_15min(time_type: str) -> str:
     """
     Return a search string for records created in the last 15 minutes.
-    Type determines search against 'creation' or 'modification'
+    Time type determines search against 'creation' or 'modification'
     """
     now = datetime.now()
     window_start = now - timedelta(minutes=15)
-    return f"{type} > '{window_start.strftime('%Y-%m-%d %H:%M:%S')}'"
+    return f"{time_type} > '{window_start.strftime('%Y-%m-%d %H:%M:%S')}'"

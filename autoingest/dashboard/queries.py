@@ -98,17 +98,36 @@ def fetch_encode_performance():
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(f"""
-                SELECT file_name, encode_time_sec, ffmpeg_command,
-                       file_size, proxy_size,
-                       height, width, mime_type, source,
+                SELECT file_name, encode_time_sec, file_size,
+                       height, width, source,
                        {_STORAGE_SQL} AS storage
                 FROM app.file_catalogue
                 WHERE encode_time_sec IS NOT NULL
+                  AND updated_at >= NOW() - INTERVAL '7 days'
                 ORDER BY encode_time_sec DESC
                 LIMIT 200
             """)
             columns = [desc[0] for desc in cur.description]
             return [dict(zip(columns, row)) for row in cur.fetchall()]
+
+
+def fetch_encode_distribution():
+    """
+    Returns (storage, encode_time_sec) for encodes updated in the last 7 days.
+    No row limit: used for distribution charts across all storages.
+    Unmatched paths are grouped under "Unknown".
+    """
+    db = get_db()
+    with db.get_connection() as conn, conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT COALESCE({_STORAGE_SQL}, 'Unknown') AS storage,
+                   encode_time_sec
+            FROM app.file_catalogue
+            WHERE encode_time_sec IS NOT NULL
+              AND updated_at >= NOW() - INTERVAL '7 days'
+        """)
+        columns = [desc[0] for desc in cur.description]
+        return [dict(zip(columns, row)) for row in cur.fetchall()]
 
 
 def fetch_stage_timings():
