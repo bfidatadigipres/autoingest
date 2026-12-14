@@ -187,18 +187,18 @@ def encode_proxy_mp4(
         duration, vs = ut.get_duration(file_path)
         mixed_dict = ut.check_for_mixed_audio(file_path)
         fl_fr = ut.check_for_fl_fr(file_path)
-        twelve_channel = ut.check_for_twelve_channel_audio(file_path)
+        twelve_channel, sixteen_channel = ut.check_for_twelve_channel_audio(file_path)
 
         context.log.info(f"""
             Metadata extracted: {width}x{height}, DAR {dar}, PAR {par}, \
             Aspect {aspect}, Duration {duration}, VS {vs}, Audio: {audio} - Stream default {stream_default} \
-            - Stream count {stream_count} - FL/FR {fl_fr} - Twelve channel {twelve_channel} \
+            - Stream count {stream_count} - FL/FR {fl_fr} - Twelve channel {twelve_channel} - Sixteen channel {sixteen_channel}\
             Mixed audio dict: {mixed_dict}.
             """
         )
 
         map_video = ["-map", f"0:v:{vs}" if vs else "0:v:0"]
-        map_audio = ut.build_audio_args(audio, stream_default, mixed_dict, fl_fr, twelve_channel)
+        map_audio = ut.build_audio_args(audio, stream_default, mixed_dict, fl_fr, twelve_channel, sixteen_channel)
         vf_args = ut.select_video_filter(height, width, aspect, dar, par)
 
         context.log.info(f"Audio command chosen: {map_audio}")

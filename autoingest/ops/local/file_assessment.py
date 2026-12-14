@@ -137,6 +137,9 @@ def assess_filename(context: OpExecutionContext) -> Output:
         elif isinstance(previous_part, str):
             pp_field_details = db.lookup_file_details(previous_part)
             if not pp_field_details:
+                pp_field_details = db.lookup_file_details_by_stem(previous_part)
+
+            if not pp_field_details:
                 context.log.info("Previous part not found in PostgreSQL. Checking CID Media records...")
                 try:
                     ingests = get_media_ingests(object_number)
@@ -144,15 +147,18 @@ def assess_filename(context: OpExecutionContext) -> Output:
                     if ingests and previous_part in ingests:
                         context.log.info(f"Multipart found previously ingested to DPI and in CID: {ingests}")
                     elif ingests and previous_part.split(".")[0] in str(ingests):
-                        context.log.info(f"Multipart found previously ingested to DPI and in CID with different extension: {ingests}")
+                        context.log.info(f"Multipart found previously ingested to DPI and in CID with different extension: {previous_part.split(".")[0]}")
                     else:
                         return _defer_for_previous_part(previous_part)
                 except Exception as err:
                     context.log.error(f"CID Media search failed: {err}")
                     return _defer_for_previous_part(previous_part)
-            elif pp_field_details[2] in ("No Status", "Failed assessment"):
-                return _defer_for_previous_part(previous_part)
-            elif len(pp_field_details) > 6 and pp_field_details[6] == "FALSE":
+            elif pp_field_details[2] in (
+                "No Status",
+                "Failed assessment",
+                "Error",
+                "Duplicate filename",
+            ) or (len(pp_field_details) > 6 and pp_field_details[6] == "FALSE"):
                 return _defer_for_previous_part(previous_part)
 
     filename_check = utils.check_filename(filename, screencraft)

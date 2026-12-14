@@ -1,4 +1,5 @@
 import os
+
 from autoingest.resources.database import WorkflowDatabase
 
 
@@ -14,3 +15,57 @@ def get_db():
 
 REFRESH_SECONDS = int(os.environ.get("DASHBOARD_REFRESH", "60"))
 MAX_ROWS = int(os.environ.get("DASHBOARD_MAX_ROWS", "500"))
+
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_INSPECT_TIMEOUT = float(os.environ.get("CELERY_INSPECT_TIMEOUT", "1.5"))
+
+EXPECTED_CELERY_WORKERS = [
+    {
+        "name": "encoder@bk-ci-data4",
+        "role": "Encoding",
+        "queues": ["encoding"],
+        "concurrency": 20,
+    },
+    {
+        "name": "encoder@bk-ci-data10",
+        "role": "Encoding",
+        "queues": ["encoding"],
+        "concurrency": 20,
+    },
+    {
+        "name": "encoder@bk-ci-data11",
+        "role": "Encoding",
+        "queues": ["encoding"],
+        "concurrency": 20,
+    },
+    {
+        "name": "encoder@bk-ci-data12",
+        "role": "Encoding",
+        "queues": ["encoding"],
+        "concurrency": 20,
+    },
+    {
+        "name": "encoder@bk-ci-data13",
+        "role": "Encoding",
+        "queues": ["encoding"],
+        "concurrency": 20,
+    },
+    {
+        "name": "checksum-dedicated@bk-ci-data9",
+        "role": "Checksum",
+        "queues": ["checksum"],
+        "concurrency": 8,
+    },
+    {
+        "name": "flexible@bk-ci-data9",
+        "role": "Flexible",
+        "queues": ["checksum", "encoding"],
+        "concurrency": 12,
+    },
+    {
+        "name": "dagster@bk-ci-data15",
+        "role": "Dagster control",
+        "queues": ["dagster"],
+        "concurrency": None,
+    },
+]
