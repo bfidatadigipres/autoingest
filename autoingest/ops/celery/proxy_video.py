@@ -187,7 +187,7 @@ def encode_proxy_mp4(
         duration, vs = ut.get_duration(file_path)
         mixed_dict = ut.check_for_mixed_audio(file_path)
         fl_fr = ut.check_for_fl_fr(file_path)
-        twelve_channel, sixteen_channel = ut.check_for_twelve_channel_audio(file_path)
+        twelve_channel, sixteen_channel = ut.check_for_multi_channel_audio(file_path)
 
         context.log.info(f"""
             Metadata extracted: {width}x{height}, DAR {dar}, PAR {par}, \
