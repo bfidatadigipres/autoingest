@@ -145,6 +145,18 @@ def _prioritise_multipart(
     return [path for _, path in ready] + [path for _, path in others]
 
 
+def _prioritise_failed_last(
+    candidates: list[str], existing_states: dict
+) -> list[str]:
+    """Move Failed assessment candidates behind new and No Status files."""
+
+    def sort_key(path: str) -> bool:
+        state = existing_states.get(path)
+        return state is not None and state[0] == "Failed assessment"
+
+    return sorted(candidates, key=sort_key)
+
+
 @sensor(
     job=ingest_local_job,
     minimum_interval_seconds=30,
@@ -498,6 +510,8 @@ def watch_folder_sensor(context: SensorEvaluationContext) -> list[RunRequest]:
     for storage in storage_order:
         group = storage_groups[storage]
         ordered += group["new"][:1] + group["retry"] + group["new"][1:]
+
+    ordered = _prioritise_failed_last(ordered, existing_states)
 
     retry_paths = set(retry_candidates)
 
