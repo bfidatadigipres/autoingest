@@ -116,7 +116,7 @@ def create_catalogue_record(context: OpExecutionContext) -> Output:
         return Output(None, metadata={"duration_sec": duration_sec, "preview": f"Missing autoingest_path: {file_name}"})
 
     source = record["file_path"]
-    base_dir = source.split("autoingest")[0]
+    base_dir = source.split("/autoingest/")[0]
     autoingest_path = os.path.join(base_dir, put_base, file_name)
     context.log.info(f"Moving {file_name} to PUT folder: {autoingest_path}")
 
