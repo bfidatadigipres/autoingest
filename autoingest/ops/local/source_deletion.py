@@ -68,7 +68,7 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
 
     _set_deleting_status(db, file_id)
 
-    root = Path(row[2]).parent.parent.parent.parent
+    root = Path(str(row[2]).split("/autoingest/")[0])
     source_path = root / "autoingest" / "validation" / bp_job_id / file_name
 
     cid_update_time = ""
@@ -131,10 +131,11 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
             source_path.unlink()
             del_toc = time.perf_counter()
             del_time = round(del_toc - del_tic, 3)
+            context.log.info(f"Deleted. Updating status to 'complete'.")
             db.update_file_status(file_id, file_status="complete", source_deletion=True, error_message=None)
         else:
-            context.log.warning(f"Source file already gone: {source_path}")
-            db.update_file_status(file_id, file_status="complete", source_deletion=True, error_message=None)
+            context.log.warning(f"Source file not found: {source_path}")
+            db.update_file_status(file_id, file_status="complete", source_deletion=False, error_message="Source file not found for deletion")
 
         bp_folder_path = source_path.parent
         bp_folder = os.path.basename(str(bp_folder_path))
