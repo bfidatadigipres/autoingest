@@ -131,7 +131,7 @@ def api_refresh(file_id):
     found_path = None
     candidates = [file_path]
     if autoingest_path and file_path:
-        base_dir = Path(file_path).parent.parent.parent.parent
+        base_dir = Path(str(file_path).split("/autoingest/")[0])
         candidates.append(str(base_dir / autoingest_path / file_name))
     for candidate in candidates:
         if candidate and os.path.isfile(candidate):
