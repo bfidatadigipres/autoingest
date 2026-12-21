@@ -68,7 +68,7 @@ def check_and_delete_source(context: OpExecutionContext) -> Output:
 
     _set_deleting_status(db, file_id)
 
-    root = str(row[2]).split("/autoingest/")[0]
+    root = Path(str(row[2]).split("/autoingest/")[0])
     source_path = root / "autoingest" / "validation" / bp_job_id / file_name
 
     cid_update_time = ""
