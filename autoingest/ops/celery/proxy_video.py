@@ -88,7 +88,7 @@ def encode_proxy_mp4(
             "proxy_size": "",
         }, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
 
-    root = file_path.split("/autoingest")[0]
+    root = file_path.split("/autoingest/")[0]
     source_path = os.path.join(root, f"autoingest/validation/{bp_job_id}/{filename}")
     if not os.path.exists(source_path):
         context.log.warning(

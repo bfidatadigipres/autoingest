@@ -55,7 +55,7 @@ def validation_folder_sensor(context: SensorEvaluationContext) -> list[RunReques
 
     for file_name, file_path, bp_job_id in db_rows:
         validation_path = (
-            Path(file_path).parent.parent.parent.parent
+            Path(str(file_path).split("/autoingest/")[0])
             / "autoingest" / "validation" / bp_job_id / file_name
         )
         file_key = str(validation_path)
@@ -122,7 +122,7 @@ def validation_folder_sensor(context: SensorEvaluationContext) -> list[RunReques
 
     for file_id, file_name, file_path, bp_job_id in pending_rows:
         validation_path = (
-            Path(file_path).parent.parent.parent.parent
+            Path(str(file_path).split("/autoingest/")[0])
             / "autoingest" / "validation" / bp_job_id / file_name
         )
         file_key = str(validation_path)
