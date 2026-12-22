@@ -399,6 +399,7 @@ def get_mediaconch(dpath: str, policy: str) -> bool:
 
     cmd = ["mediaconch", "--force", "-p", policy, dpath]
     result = subprocess.run(cmd, capture_output=True, text=True)
+    print(result.stdout)
     return result.stdout.startswith(f"pass! {dpath}")
 
 
