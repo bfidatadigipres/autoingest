@@ -187,9 +187,6 @@ def generate_images(
             "preview": f"Images already exist: {file_name}",
         })
 
-    _set_images_status(db, file_id)
-    context.log.info(f"[DEBUG] Status set to generating_images for {file_name}")
-
     if mime == "video":
         source_image = os.path.join(root, f"{filename_stem}.jpg")
         if not os.path.isfile(source_image):
@@ -197,7 +194,12 @@ def generate_images(
             raise RuntimeError("JPEG image not found to create image/thumbnail")
     elif mime == "image":
         source_image = file_info["file_path"]
+        if not os.path.isfile(source_image):
+            context.log.error(f"JPEG extraction of proxy file not found: {source_image}")
+            raise RuntimeError("JPEG image not found to create image/thumbnail")
 
+    _set_images_status(db, file_id)
+    context.log.info(f"Status set to generating_images for {file_name}")
     context.log.info(f"Mime type is {mime} and source image is {source_image}")
     context.log.info(f"[{socket.gethostname()}] Creating proxy large image and thumbnail for {file_name}")
 
