@@ -694,7 +694,7 @@ def get_jpeg(seconds: list[float], fullpath: str, outpath: str) -> bool:
         command = " ".join(cmd)
         print(f"Trying JPEG extraction at {candidate}s: {command}")
         result = subprocess.run(cmd, capture_output=True, errors="replace")
-        if result.returncode == 0 and os.path.isfile(outpath):
+        if os.path.isfile(outpath):
             os.chmod(outpath, 0o777)
             print(f"JPEG extraction succeeded at {candidate}s")
             return True
