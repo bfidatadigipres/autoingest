@@ -83,7 +83,9 @@ def verify_tape_copy(context: OpExecutionContext) -> Output:
         _set_validation_status(db, file_info[0], "File cleared for ingest", "")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})
     put_status = bp.get_job_status(bp_job_id.strip())
-    if put_status == "IN_PROGRESS":
+    if put_status == "EXPIRED":
+        context.log.info(f"PUT completion for {bp_job_id} cannot be found - possibly an old ingest.")
+    elif put_status == "IN_PROGRESS":
         context.log.info("PUT completion still progressing...")
         _set_validation_status(db, file_info[0], "bp_json_pending", "")
         return Output({}, metadata={"duration_sec": round(time.perf_counter() - tic, 3)})

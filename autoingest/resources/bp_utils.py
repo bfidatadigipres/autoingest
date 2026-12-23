@@ -94,23 +94,27 @@ def check_no_bp_status(fname: str, bucket_list: list[str]) -> bool:
 def get_job_status(job_id: str) -> tuple[str, str]:
     """
     Fetch job status for specific ID
+    Handle job ids no longer in BP data
     """
     from ds3 import ds3
     client = ds3.createClientFromEnv()
 
-    cached = status = ""
+    try:
+        cached = status = ""
+        job_status: ds3.GetJobSpectraS3Request = client.get_job_spectra_s3(
+            ds3.GetJobSpectraS3Request(job_id.strip())
+        )
 
-    job_status: ds3.GetJobSpectraS3Request = client.get_job_spectra_s3(
-        ds3.GetJobSpectraS3Request(job_id.strip())
-    )
-
-    if job_status.result["CachedSizeInBytes"]:
-        cached = job_status.result["CachedSizeInBytes"]
-    if job_status.result["Status"]:
-        status = job_status.result["Status"]
-    print(f"Status for JOB ID: {job_id}")
-    print(f"{status}, {cached}")
-
+        if job_status.result["CachedSizeInBytes"]:
+            cached = job_status.result["CachedSizeInBytes"]
+        if job_status.result["Status"]:
+            status = job_status.result["Status"]
+        print(f"Status for JOB ID: {job_id}")
+        print(f"{status}, {cached}")
+    except ds3.ds3network.RequestFailed as err:
+        print(err)
+        if f"NotFound[404]: Job doesn't exist: {job_id}" in str(err):
+            status = "EXPIRED"
     return status
 
 
