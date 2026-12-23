@@ -150,6 +150,16 @@ def encode_proxy_mp4(
 
         cfg = context.resources.encoding_config
         output_dir = Path(cfg.proxy_output_path)
+        path_check = str(output_dir).split("bfi")[0]
+        if not os.path.ismount(path_check):
+            context.log.error(
+                f"Could not prove {output_dir} is mounted correctly. "
+                "Code will exit here."
+            )
+            raise RuntimeError(
+                f"Path {output_dir} does not appear to be mounted. "
+                "Please clear folder and remount for this Celery Worker"
+            )
         if not ingest_month:
             context.log.error(
                 f"Ingest month not set for {filename} — verification has not populated the field. "
